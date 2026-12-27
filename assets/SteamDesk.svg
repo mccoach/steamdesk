@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="流存台 SteamDesk">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B2A4A"/>
+      <stop offset="1" stop-color="#0B1226"/>
+    </linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="0.6" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="desk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FCD34D"/>
+      <stop offset="1" stop-color="#D97706"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.5">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 底板 -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#glow)"/>
+  <rect x="17" y="17" width="478" height="478" rx="107" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
+
+  <!-- 流:三条由左入、向上升腾的曲线 -->
+  <g fill="none" stroke="url(#flow)" stroke-linecap="round">
+    <path d="M70 250 C150 250 170 190 230 190 C290 190 290 120 340 96" stroke-width="22"/>
+    <path d="M70 296 C160 296 190 232 256 232 C322 232 330 160 392 132" stroke-width="22" opacity="0.85"/>
+    <path d="M70 342 C170 342 210 274 282 274 C354 274 372 204 440 172" stroke-width="22" opacity="0.65"/>
+  </g>
+
+  <!-- 蒸汽小圆点 -->
+  <g fill="#5EEAD4">
+    <circle cx="352" cy="78" r="8" opacity="0.9"/>
+    <circle cx="404" cy="112" r="6" opacity="0.7"/>
+    <circle cx="452" cy="150" r="5" opacity="0.5"/>
+  </g>
+
+  <!-- 台面:承接并留存 -->
+  <rect x="56" y="372" width="400" height="44" rx="14" fill="url(#desk)"/>
+  <rect x="56" y="372" width="400" height="10" rx="5" fill="#FFFFFF" opacity="0.25"/>
+
+  <!-- 桌腿 -->
+  <rect x="96" y="416" width="28" height="48" rx="8" fill="#B45309"/>
+  <rect x="388" y="416" width="28" height="48" rx="8" fill="#B45309"/>
+
+  <!-- 台面上的"存档"标记:小方块,象征落地的分片 -->
+  <g fill="#0B1226" opacity="0.55">
+    <rect x="210" y="384" width="22" height="20" rx="4"/>
+    <rect x="244" y="384" width="22" height="20" rx="4"/>
+    <rect x="278" y="384" width="22" height="20" rx="4"/>
+  </g>
+</svg>

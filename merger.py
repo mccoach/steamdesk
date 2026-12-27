@@ -31,6 +31,7 @@ class TrackInput:
     files: tuple
     durations: tuple = ()
     initializations: tuple = ()
+    discontinuities: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -78,17 +79,51 @@ def _flags():
 
 
 def _tool_run(command, timeout):
+    executable = command[0]
+    version_check = "-version" in command
+    action = "执行前版本检查（-version）" if version_check else "读取媒体结构"
+    context = (
+        f"工具：{os.path.basename(executable)}\n"
+        f"实际调用路径：{executable}\n"
+        f"动作：{action}\n"
+        f"等待上限：{timeout:g} 秒\n"
+        f"程序工作目录：{os.getcwd()}"
+    )
+    if not version_check:
+        # 本入口只消费已经取得的本地媒体，不打印整条命令或网络凭据。
+        context += f"\n本地输入：{command[-1]}"
     try:
         result = subprocess.run(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding="utf-8",
             errors="replace", creationflags=_flags(), timeout=timeout,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise MergeExecutionError("媒体工具无法启动或超过等待时限") from error
-    if result.returncode:
+    except subprocess.TimeoutExpired as error:
         raise MergeExecutionError(
-            f"媒体工具退出码 {result.returncode}：\n{result.stderr[-3000:]}"
+            "媒体工具等待超时\n"
+            + context
+            + "\n该调用未在等待上限内完成，子进程已由 subprocess.run "
+              "终止并等待退出。\n"
+              "此处是工具调用超时，不是分片网络请求超时。"
+        ) from error
+    except OSError as error:
+        raise MergeExecutionError(
+            "媒体工具启动失败\n"
+            + context
+            + f"\n系统异常：{type(error).__name__}"
+            + f"\nerrno：{error.errno}"
+            + f"\nWindows 错误码：{getattr(error, 'winerror', None)}"
+            + f"\n系统错误原文：{error}"
+            + "\n这是启动失败，不是等待超时。"
+        ) from error
+    if result.returncode:
+        stderr_tail = result.stderr[-3000:].strip()
+        raise MergeExecutionError(
+            "媒体工具已退出，但执行失败\n"
+            + context
+            + f"\n退出码：{result.returncode}"
+            + "\n标准错误输出（最多保留末尾 3000 字符）：\n"
+            + (stderr_tail if stderr_tail else "工具未提供标准错误文本")
         )
     return result.stdout
 
@@ -160,6 +195,9 @@ def _signature(metadata, kinds):
 def _copy_media(paths, target, control):
     with open(target, "wb") as output:
         for path in paths:
+            copied = 0
+            name = os.path.basename(path)
+            control.detail(f"正在复制：{name}｜本文件已读取 0 MiB")
             with open(path, "rb") as source:
                 while True:
                     control.checkpoint()
@@ -167,6 +205,11 @@ def _copy_media(paths, target, control):
                     if not block:
                         break
                     output.write(block)
+                    copied += len(block)
+                    control.detail(
+                        f"正在复制：{name}｜本文件已读取 "
+                        f"{copied / 1048576:.2f} MiB"
+                    )
 
 
 def _probe_fragment(path, initialization, ffprobe, timeout, control):
@@ -187,7 +230,7 @@ def _probe_fragment(path, initialization, ffprobe, timeout, control):
             control.notice("本次 fMP4 探测临时目录清理失败")
 
 
-def _prepare_track(track, kind, ffprobe, timeout, control):
+def _prepare_track(track, kind, ffprobe, timeout, control, label):
     if not track.files:
         raise InputRejected("没有媒体输入")
     if track.durations and (
@@ -199,6 +242,12 @@ def _prepare_track(track, kind, ffprobe, timeout, control):
         not track.durations or len(track.initializations) != len(track.files)
     ):
         raise InputRejected("初始化关联必须对应 HLS 片段顺序")
+    if track.discontinuities and (
+        not track.durations
+        or len(track.discontinuities) != len(track.files)
+        or any(type(value) is not bool for value in track.discontinuities)
+    ):
+        raise InputRejected("不连续边界必须对应 HLS 片段顺序")
     maps = track.initializations or ("",) * len(track.files)
     if any(maps) and not all(maps):
         raise InputRejected("同轨道不能混合无初始化和有初始化片段")
@@ -208,14 +257,21 @@ def _prepare_track(track, kind, ffprobe, timeout, control):
         if not stat.S_ISREG(properties.st_mode) or properties.st_size <= 0:
             raise InputRejected("媒体及初始化输入必须是非空普通文件")
     metadata = []
-    for path, initialization in zip(track.files, maps):
+    total = len(track.files)
+    for index, (path, initialization) in enumerate(zip(track.files, maps), start=1):
         control.checkpoint()
+        control.detail(
+            f"验证{label}：{index}/{total}｜{os.path.basename(path)}"
+            f"｜等待 ffprobe 返回，单次超时 {timeout:g} 秒",
+            force=True,
+        )
         try:
             item = _probe_fragment(path, initialization, ffprobe, timeout, control)
         except (MergeExecutionError, MergeOutputError) as error:
             raise InputRejected(f"输入媒体验证失败：{error}") from error
         metadata.append(item)
         control.checkpoint()
+    control.detail(f"{label}片段探测完成：{total}/{total}", force=True)
     first = metadata[0]
     if kind == "auto":
         kind = "video" if _stream(first, "video") else "audio"
@@ -297,9 +353,14 @@ def _write_hls(track, target_path):
             "#EXT-X-MEDIA-SEQUENCE:0\n"
         )
         previous_map = ""
-        for reference, duration, initialization in zip(
-            references, track.durations, map_references
+        boundaries = track.discontinuities or (False,) * len(track.files)
+        if len(boundaries) != len(track.files):
+            raise InputRejected("不连续边界与片段数量不一致")
+        for reference, duration, initialization, boundary in zip(
+            references, track.durations, map_references, boundaries
         ):
+            if boundary:
+                target.write("#EXT-X-DISCONTINUITY\n")
             if initialization and initialization != previous_map:
                 target.write(f'#EXT-X-MAP:URI="{initialization}"\n')
                 previous_map = initialization
@@ -335,13 +396,36 @@ def _input_arguments(track, directory, label, format_name, control):
                 aliases[identity] = target
             return aliases[identity]
 
-        files = tuple(alias(path, extension) for path in track.files)
-        maps = tuple(
-            alias(path, ".mp4") if path else ""
-            for path in track.initializations
+        track_label = "主媒体" if label == "primary" else "独立音轨"
+        files = []
+        total = len(track.files)
+        for index, source in enumerate(track.files, start=1):
+            control.checkpoint()
+            control.detail(
+                f"准备{track_label}合并输入：{index}/{total}"
+                f"｜{os.path.basename(source)}",
+                force=True,
+            )
+            files.append(alias(source, extension))
+        files = tuple(files)
+        maps = []
+        for index, source in enumerate(track.initializations, start=1):
+            control.checkpoint()
+            if source:
+                control.detail(
+                    f"准备{track_label}初始化资源：{index}/{total}"
+                    f"｜{os.path.basename(source)}"
+                )
+            maps.append(alias(source, ".mp4") if source else "")
+        maps = tuple(maps)
+        control.detail(
+            f"生成{track_label}本地 HLS 输入描述：{total} 个片段",
+            force=True,
         )
         path = os.path.join(directory, label + ".m3u8")
-        _write_hls(TrackInput(files, track.durations, maps), path)
+        _write_hls(
+            TrackInput(files, track.durations, maps, track.discontinuities), path
+        )
         return [
             "-protocol_whitelist", "file", "-allowed_extensions", "ALL",
             "-f", "hls", "-i", path,
@@ -372,6 +456,10 @@ def _stop_process(process):
 
 def _run_ffmpeg(command, control, duration):
     control.checkpoint()
+    control.detail(
+        "正在启动 FFmpeg 封装｜等待工具报告已处理时长",
+        force=True,
+    )
     try:
         process = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -382,6 +470,7 @@ def _run_ffmpeg(command, control, duration):
         raise MergeExecutionError("FFmpeg 无法启动") from error
     messages = queue.Queue()
     tail = []
+    warnings = {}
 
     def reader():
         ended = False
@@ -415,6 +504,18 @@ def _run_ffmpeg(command, control, duration):
                 tail.append(payload)
                 if len(tail) > 300:
                     del tail[:100]
+                lowered = payload.lower()
+                for markers, label in (
+                    (("non-monotonic", "non monoton"), "时间戳倒退修正"),
+                    (("packet corrupt", "corrupt input"), "异常数据包"),
+                    (("timestamp discontinuity",), "时间戳跳变"),
+                ):
+                    if any(marker in lowered for marker in markers):
+                        warnings[label] = warnings.get(label, 0) + 1
+                        if warnings[label] == 1:
+                            control.notice(
+                                f"当前输出检测到{label}；完成后需检查接缝播放"
+                            )
                 if payload.startswith("out_time_us="):
                     try:
                         elapsed = int(payload.split("=", 1)[1]) / 1_000_000
@@ -422,12 +523,24 @@ def _run_ffmpeg(command, control, duration):
                         continue
                     percent = max(percent, min(99.0, max(0, elapsed) / duration * 99))
                     control.progress(percent, "封装")
+                    control.detail(
+                        f"FFmpeg 封装：已处理 {max(0, elapsed):.1f} 秒"
+                        f" / 计划 {duration:.1f} 秒｜进度 {percent:.1f}%"
+                    )
             if process.poll() is not None and ended:
                 control.checkpoint()
                 if process.returncode:
                     raise MergeExecutionError(
                         f"FFmpeg 退出码 {process.returncode}：\n"
                         + "".join(tail)[-4000:]
+                    )
+                if warnings:
+                    control.notice(
+                        "当前输出的 FFmpeg 警告汇总："
+                        + "；".join(
+                            f"{label} {count} 条" for label, count in warnings.items()
+                        )
+                        + "。这些计数不是接缝数量，结构检查不能替代观看验证。"
                     )
                 return
     finally:
@@ -514,7 +627,7 @@ def merge_streams(request, control, probe_timeout):
     control.phase("validating")
     primary, kind, duration, tolerance = _prepare_track(
         request.primary, request.primary_kind, request.ffprobe_path,
-        probe_timeout, control,
+        probe_timeout, control, "主媒体",
     )
     required_video = kind == "video"
     required_audio = kind == "audio" or _stream(primary, "audio") is not None
@@ -524,6 +637,7 @@ def merge_streams(request, control, probe_timeout):
             raise InputRejected("纯音频主媒体不能再次附加独立音轨")
         audio_metadata, _, audio_duration, audio_tolerance = _prepare_track(
             request.audio, "audio", request.ffprobe_path, probe_timeout, control,
+            "独立音轨",
         )
         if abs(audio_duration - duration) > max(tolerance, audio_tolerance):
             raise InputRejected("独立音视频时长超出当前共同时间线契约")
@@ -555,6 +669,12 @@ def merge_streams(request, control, probe_timeout):
             command.append(staged)
             _run_ffmpeg(command, control, duration)
             control.phase("validating")
+            control.detail(
+                "验证最终输出："
+                + os.path.basename(request.output_path)
+                + f"｜等待 ffprobe 返回，超时 {probe_timeout:g} 秒",
+                force=True,
+            )
             try:
                 metadata = probe_media(staged, request.ffprobe_path, probe_timeout)
             except MergeExecutionError as error:
@@ -565,6 +685,15 @@ def merge_streams(request, control, probe_timeout):
                 duration, tolerance,
             )
             control.phase("committing")
+            control.detail(
+                "输出验证通过，正在提交："
+                + os.path.basename(request.output_path),
+                force=True,
+            )
+        control.detail(
+            "已提交输出：" + os.path.basename(request.output_path),
+            force=True,
+        )
         return request.output_path
     finally:
         try:

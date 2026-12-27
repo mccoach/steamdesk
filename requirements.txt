@@ -1,2 +1,4 @@
-﻿pycryptodome==3.23.0
+customtkinter==6.0.0
+Pillow==13.0.0
+pycryptodome==3.23.0
 requests==2.33.1

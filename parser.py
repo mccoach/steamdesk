@@ -3,10 +3,13 @@ import math
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-from downloader import InputRejected, KeyDeclaration, ResourceSpec, source_uri
+from downloader import (
+    InputRejected, KeyDeclaration, ResourceSpec, local_path, source_uri,
+)
 
 
 @dataclass(frozen=True)
@@ -16,6 +19,19 @@ class Segment:
     order: int
     sequence: int
     initialization: object = None
+    discontinuity: bool = False
+
+
+@dataclass(frozen=True)
+class PlaylistGroup:
+    index: int
+    start: float
+    end: float
+    segments: tuple
+
+    @property
+    def duration(self):
+        return self.end - self.start
 
 
 @dataclass(frozen=True)
@@ -23,10 +39,32 @@ class MediaPlaylist:
     uri: str
     segments: tuple
     target_duration: float
+    read_uri: str = ""
 
     @property
     def duration(self):
         return sum(segment.duration for segment in self.segments)
+
+    @property
+    def groups(self):
+        groups = []
+        current = []
+        start = 0.0
+        elapsed = 0.0
+        for segment in self.segments:
+            if segment.discontinuity and current:
+                groups.append(PlaylistGroup(
+                    len(groups), start, elapsed, tuple(current)
+                ))
+                current = []
+                start = elapsed
+            current.append(segment)
+            elapsed += segment.duration
+        if current:
+            groups.append(PlaylistGroup(
+                len(groups), start, elapsed, tuple(current)
+            ))
+        return tuple(groups)
 
 
 @dataclass(frozen=True)
@@ -57,15 +95,76 @@ class InputSnapshot:
     source: str = ""
 
 
-def resolve_uri(reference, base):
+class SourceRequired(InputRejected):
+    """本地列表缺少解析网络相对引用所需的基础位置。"""
+
+
+def extract_source_url(text):
+    candidates = tuple(dict.fromkeys(
+        re.findall(r"https?://[^\s<>\"']+", text.strip())
+    ))
+    playlists = tuple(
+        candidate for candidate in candidates
+        if urlsplit(candidate).path.lower().endswith(".m3u8")
+    )
+    choices = playlists or candidates
+    if len(choices) != 1:
+        raise InputRejected(
+            "请粘贴唯一的当前 M3U8 完整网址，或包含该请求网址的信息"
+        )
+    uri = choices[0]
     try:
-        uri = urljoin(base, reference)
+        parts = urlsplit(uri)
+        parts.port
+    except ValueError as error:
+        raise InputRejected("来源网址格式不合法") from error
+    if not parts.hostname or parts.username or parts.password:
+        raise InputRejected("来源必须是有效 HTTP/HTTPS 网址，不能内嵌用户名密码")
+    return uri
+
+
+def resolve_uri(reference, base, remote_base=""):
+    try:
+        reference_parts = urlsplit(reference)
+        base_parts = urlsplit(base)
+        if base_parts.scheme.lower() == "file" and not reference_parts.scheme:
+            if reference_parts.netloc:
+                # //host/path 需要网络协议上下文，不能当作本地 UNC 猜测。
+                if not remote_base:
+                    raise SourceRequired("列表包含协议相对网络地址，需要补充原始列表网址")
+                uri = urljoin(remote_base, reference)
+            else:
+                local_uri = urljoin(base, reference)
+                if os.path.isfile(local_path(local_uri)):
+                    uri = local_uri
+                elif remote_base:
+                    uri = urljoin(remote_base, reference)
+                else:
+                    raise SourceRequired(
+                        "列表包含找不到本地文件的相对引用，需要补充原始列表网址"
+                    )
+        else:
+            uri = urljoin(base, reference)
         parts = urlsplit(uri)
     except ValueError as error:
+        if isinstance(error, InputRejected):
+            raise
         raise InputRejected("资源 URI 不合法") from error
     if parts.scheme.lower() not in ("http", "https", "file"):
         raise InputRejected("资源协议不受支持")
     return uri
+
+
+def parse_with_source(text, read_uri, client, master=False):
+    parse = parse_master if master else parse_media
+    remote_base = ""
+    while True:
+        try:
+            parsed = parse(text, read_uri, remote_base)
+            return parsed, remote_base or read_uri
+        except SourceRequired as error:
+            # 重用已读取正文；本地已存在的引用仍以 read_uri 解析。
+            remote_base = client.control.require_source(str(error))
 
 
 def attributes(line):
@@ -130,14 +229,134 @@ def _byte_range(text, resource_uri, previous):
     return offset, length
 
 
-def parse_media(text, uri):
+MEDIA_TAGS = frozenset({
+    "#EXTM3U", "#EXTINF", "#EXT-X-VERSION", "#EXT-X-TARGETDURATION",
+    "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-ENDLIST", "#EXT-X-PLAYLIST-TYPE",
+    "#EXT-X-INDEPENDENT-SEGMENTS", "#EXT-X-KEY", "#EXT-X-MAP",
+    "#EXT-X-BYTERANGE", "#EXT-X-DISCONTINUITY",
+    "#EXT-X-DISCONTINUITY-SEQUENCE", "#EXT-X-ALLOW-CACHE",
+    "#EXT-X-PROGRAM-DATE-TIME", "#EXT-X-DATERANGE",
+})
+MASTER_TAGS = frozenset({
+    "#EXTM3U", "#EXT-X-VERSION", "#EXT-X-INDEPENDENT-SEGMENTS",
+    "#EXT-X-MEDIA", "#EXT-X-STREAM-INF", "#EXT-X-SESSION-DATA",
+})
+VALUELESS_TAGS = frozenset({
+    "#EXTM3U", "#EXT-X-ENDLIST", "#EXT-X-INDEPENDENT-SEGMENTS",
+    "#EXT-X-DISCONTINUITY",
+})
+UNSUPPORTED_TAG_REASONS = {
+    "#EXT-X-START": "尚未实现起播偏移选择；完整输出不静默忽略该选择",
+    "#EXT-X-GAP": "列表声明资源缺口；当前不生成掩盖缺片的完整输出",
+    "#EXT-X-I-FRAMES-ONLY": "这是 I-frame 专用媒体，不是普通完整视频",
+    "#EXT-X-I-FRAME-STREAM-INF": "尚未实现 I-frame 专用轨道选择",
+    "#EXT-X-SESSION-KEY": "尚未实现主列表会话密钥与媒体密钥的关联",
+    "#EXT-X-PART": "尚未实现低延迟部分片段",
+    "#EXT-X-PART-INF": "尚未实现低延迟部分片段",
+    "#EXT-X-PRELOAD-HINT": "尚未实现预加载与持续获取",
+    "#EXT-X-SERVER-CONTROL": "尚未实现低延迟服务端控制",
+    "#EXT-X-SKIP": "尚未实现增量列表及被跳过历史片段恢复",
+    "#EXT-X-RENDITION-REPORT": "尚未实现低延迟轨道同步",
+    "#EXT-X-DEFINE": "尚未实现 HLS 变量展开",
+    "#EXT-X-CONTENT-STEERING": "尚未实现内容转向与路径选择",
+}
+
+
+def _metadata_date(value, label):
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise InputRejected(f"{label}必须是有效 ISO 日期时间") from error
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise InputRejected(f"{label}必须包含时区")
+    return parsed
+
+
+def _validate_metadata_tag(tag, value):
+    # 这些声明不参与片段选择、解密或重排。接受不等于解释为广告，
+    # 也不授权根据其 URI 发起额外请求。
+    if tag == "#EXT-X-ALLOW-CACHE":
+        if value not in ("YES", "NO"):
+            raise InputRejected("ALLOW-CACHE 必须为 YES 或 NO")
+    elif tag == "#EXT-X-PROGRAM-DATE-TIME":
+        _metadata_date(value, "PROGRAM-DATE-TIME")
+    elif tag == "#EXT-X-DATERANGE":
+        declaration = attributes(tag + ":" + value)
+        if not declaration.get("ID") or not declaration.get("START-DATE"):
+            raise InputRejected("DATERANGE 必须包含 ID 和 START-DATE")
+        start = _metadata_date(declaration["START-DATE"], "DATERANGE START-DATE")
+        if "END-DATE" in declaration:
+            end = _metadata_date(declaration["END-DATE"], "DATERANGE END-DATE")
+            if end < start:
+                raise InputRejected("DATERANGE END-DATE 不能早于 START-DATE")
+        for name in ("DURATION", "PLANNED-DURATION"):
+            if name in declaration:
+                try:
+                    duration = float(declaration[name])
+                except ValueError as error:
+                    raise InputRejected(f"DATERANGE {name}不合法") from error
+                if not math.isfinite(duration) or duration < 0:
+                    raise InputRejected(f"DATERANGE {name}必须为有限非负数")
+        if "END-ON-NEXT" in declaration and (
+            declaration["END-ON-NEXT"] != "YES"
+            or not declaration.get("CLASS")
+            or "END-DATE" in declaration or "DURATION" in declaration
+        ):
+            raise InputRejected("DATERANGE END-ON-NEXT 声明不合法")
+    elif tag == "#EXT-X-SESSION-DATA":
+        declaration = attributes(tag + ":" + value)
+        if (
+            not declaration.get("DATA-ID")
+            or ("VALUE" in declaration) == ("URI" in declaration)
+            or ("URI" in declaration and not declaration["URI"])
+            or ("LANGUAGE" in declaration and "VALUE" not in declaration)
+            or set(declaration) - {"DATA-ID", "VALUE", "URI", "LANGUAGE"}
+        ):
+            raise InputRejected("SESSION-DATA 必须声明 DATA-ID 和唯一的 VALUE/URI")
+
+
+def _check_playlist_tags(lines, accepted, kind):
+    unsupported = {}
+    malformed = []
+    for number, line in enumerate(lines, start=1):
+        if not line.startswith("#EXT"):
+            continue
+        tag, separator, value = line.partition(":")
+        if tag not in accepted:
+            reason = UNSUPPORTED_TAG_REASONS.get(tag)
+            if reason is None:
+                if tag in MEDIA_TAGS or tag in MASTER_TAGS:
+                    reason = f"该标签不属于当前{kind}的有效位置"
+                else:
+                    reason = "尚无明确实现契约，不能安全忽略"
+            unsupported.setdefault(tag, (number, reason))
+            continue
+        if tag in VALUELESS_TAGS:
+            if separator:
+                malformed.append(f"第 {number} 行：{tag}不能带值")
+        elif not separator or not value:
+            malformed.append(f"第 {number} 行：{tag}缺少值")
+        else:
+            try:
+                _validate_metadata_tag(tag, value)
+            except InputRejected as error:
+                malformed.append(f"第 {number} 行：{error}")
+    if unsupported or malformed:
+        details = [
+            f"第 {number} 行：{tag} — {reason}"
+            for tag, (number, reason) in unsupported.items()
+        ] + malformed
+        raise InputRejected(
+            f"{kind}标签检查未通过；已一次列出本份列表的全部标签问题：\n"
+            + "\n".join(details)
+            + "\n请使用已结束的普通点播媒体列表；"
+              "不要删除影响播放、加密、缺片或时间线的标签来绕过检查。"
+        )
+
+
+def parse_media(text, uri, remote_base=""):
     lines = _lines(text)
-    accepted = {
-        "#EXTM3U", "#EXTINF", "#EXT-X-VERSION", "#EXT-X-TARGETDURATION",
-        "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-ENDLIST", "#EXT-X-PLAYLIST-TYPE",
-        "#EXT-X-INDEPENDENT-SEGMENTS", "#EXT-X-KEY",
-        "#EXT-X-MAP", "#EXT-X-BYTERANGE",
-    }
+    _check_playlist_tags(lines, MEDIA_TAGS, "媒体列表")
     segments = []
     pending = None
     pending_range = None
@@ -150,15 +369,28 @@ def parse_media(text, uri):
     declaration_index = 0
     initialization = None
     previous_segment_range = None
+    pending_discontinuity = False
+    discontinuity_seen = False
+    discontinuity_sequence_seen = False
 
     for line in lines[1:]:
-        if line.startswith("#EXT"):
-            tag = line.split(":", 1)[0]
-            if tag not in accepted:
-                raise InputRejected(f"当前不支持 HLS 标签：{tag}")
-            if ended:
-                raise InputRejected("结束标签之后不能继续声明 HLS 内容")
-        if line.startswith("#EXT-X-KEY:"):
+        if line.startswith("#EXT") and ended:
+            raise InputRejected("结束标签之后不能继续声明 HLS 内容")
+        if line == "#EXT-X-DISCONTINUITY":
+            pending_discontinuity = True
+            discontinuity_seen = True
+        elif line.startswith("#EXT-X-DISCONTINUITY-SEQUENCE:"):
+            value = line.split(":", 1)[1]
+            if (
+                discontinuity_sequence_seen or discontinuity_seen
+                or segments or pending is not None
+                or re.fullmatch(r"[0-9]+", value) is None
+            ):
+                raise InputRejected(
+                    "DISCONTINUITY-SEQUENCE 必须在片段和接缝之前唯一声明"
+                )
+            discontinuity_sequence_seen = True
+        elif line.startswith("#EXT-X-KEY:"):
             attrs = attributes(line)
             method = attrs.get("METHOD")
             if method == "NONE":
@@ -182,14 +414,16 @@ def parse_media(text, uri):
                 scope = hashlib.sha256(
                     (uri + "\n" + str(declaration_index)).encode("utf-8")
                 ).hexdigest()
-                key = KeyDeclaration(resolve_uri(attrs["URI"], uri), scope)
+                key = KeyDeclaration(
+                    resolve_uri(attrs["URI"], uri, remote_base), scope
+                )
             else:
                 raise InputRejected("当前不支持该加密方法或 DRM")
         elif line.startswith("#EXT-X-MAP:"):
             attrs = attributes(line)
             if not attrs.get("URI") or set(attrs) - {"URI", "BYTERANGE"}:
                 raise InputRejected("MAP 声明不合法")
-            map_uri = resolve_uri(attrs["URI"], uri)
+            map_uri = resolve_uri(attrs["URI"], uri, remote_base)
             map_range = None
             if "BYTERANGE" in attrs:
                 if "@" not in attrs["BYTERANGE"]:
@@ -230,7 +464,7 @@ def parse_media(text, uri):
         elif not line.startswith("#"):
             if pending is None or ended:
                 raise InputRejected("资源行缺少时长或出现在结束标签之后")
-            resource_uri = resolve_uri(line, uri)
+            resource_uri = resolve_uri(line, uri, remote_base)
             byte_range = (
                 _byte_range(pending_range, resource_uri, previous_segment_range)
                 if pending_range is not None else None
@@ -245,7 +479,9 @@ def parse_media(text, uri):
             segments.append(Segment(
                 ResourceSpec(resource_uri, byte_range, key, iv),
                 pending, len(segments), media_sequence, initialization,
+                pending_discontinuity,
             ))
+            pending_discontinuity = False
             previous_segment_range = (
                 (resource_uri, byte_range[0], byte_range[1])
                 if byte_range is not None else None
@@ -256,24 +492,19 @@ def parse_media(text, uri):
         raise InputRejected("媒体列表为空或最后一个片段缺少资源")
     if not ended:
         raise InputRejected("列表尚未结束，当前版本未启用持续录制")
-    return MediaPlaylist(uri, tuple(segments), target)
+    return MediaPlaylist(remote_base or uri, tuple(segments), target, uri)
 
 
-def parse_master(text, uri):
+def parse_master(text, uri, remote_base=""):
     lines = _lines(text)
-    accepted = {
-        "#EXTM3U", "#EXT-X-VERSION", "#EXT-X-INDEPENDENT-SEGMENTS",
-        "#EXT-X-MEDIA", "#EXT-X-STREAM-INF",
-    }
+    _check_playlist_tags(lines, MASTER_TAGS, "主列表")
     variants, audio, subtitles = [], [], []
     pending = None
     for line in lines[1:]:
-        if line.startswith("#EXT") and line.split(":", 1)[0] not in accepted:
-            raise InputRejected("主列表包含当前尚未支持的 HLS 标签")
         if line.startswith("#EXT-X-MEDIA:"):
             attrs = attributes(line)
             rendition = StreamVariant(
-                uri=resolve_uri(attrs["URI"], uri) if attrs.get("URI") else "",
+                uri=resolve_uri(attrs["URI"], uri, remote_base) if attrs.get("URI") else "",
                 group_id=attrs.get("GROUP-ID", ""),
                 name=attrs.get("NAME", ""), language=attrs.get("LANGUAGE", ""),
                 default=attrs.get("DEFAULT", "").upper() == "YES",
@@ -296,7 +527,7 @@ def parse_master(text, uri):
             if bandwidth < 0:
                 raise InputRejected("主列表带宽不能为负数")
             variants.append(StreamVariant(
-                uri=resolve_uri(line, uri), bandwidth=bandwidth,
+                uri=resolve_uri(line, uri, remote_base), bandwidth=bandwidth,
                 resolution=pending.get("RESOLUTION", ""),
                 codecs=pending.get("CODECS", ""),
                 frame_rate=pending.get("FRAME-RATE", ""),
@@ -335,13 +566,15 @@ def load_snapshot(source, client):
     text, final_uri = client.read_text(uri)
     lines = _lines(text)
     if any(line.startswith("#EXT-X-STREAM-INF:") for line in lines):
-        variants, audio, subtitles = parse_master(text, final_uri)
+        parsed, final_uri = parse_with_source(text, final_uri, client, master=True)
+        variants, audio, subtitles = parsed
         # 预览只确定主列表能力，不以第一条子列表作为全部选择的门槛。
         # 实际选择的子列表由正式任务准备阶段获取一次并冻结。
         return InputSnapshot(
             final_uri, "master", variants=variants,
             audio=audio, subtitles=subtitles, source=source,
         )
+    media, final_uri = parse_with_source(text, final_uri, client)
     return InputSnapshot(
-        final_uri, "media", media=parse_media(text, final_uri), source=source,
+        final_uri, "media", media=media, source=source,
     )

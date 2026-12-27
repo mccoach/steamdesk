@@ -1,5 +1,9 @@
 # Zipatch V3 修改包协议规范
 
+**执行声明：**在适用的项目开发和文件修改交付过程中，AI 必须严格遵守本文档的要求；不得以普通任务授权、实现便利或其他项目文件替代、绕过本文档的约束。
+
+**重要声明：**本文档是适用于所有项目的通用核心交付协议。未经人类针对本文档修改的明确指令授权，AI 不得擅自更改任何内容。确有修改必要时，AI 可提出建议及理由，但必须获得明确授权后方可实施；一般任务授权不得视为修改本文档的授权。
+
 当前版本：V3.0
 
 本文档规定 AI 构建 Zipatch V3 修改包时必须遵守的格式、操作类型、路径规则、内容定位规则和输出自检规则。
@@ -31,43 +35,28 @@ ZIPATCH_BOUNDARY_唯一边界字符串
 <</ZIPATCH_V3>>
 ```
 
-基本要求：
+要求：
 
-1. 首个非空行必须是包头，最后非空行必须是包尾；
-2. 包头和包尾必须独占一行，其前后不得出现其他非空内容；
-3. 一个修改包可以包含一个或多个 OP，按书写顺序排列；
-4. 每个 OP 以 `---OP ...` 开始，以 `---END_OP` 结束；
-5. 每个 OP 必须声明唯一的 `id`；
-6. 路径、目标路径、源码锚点和正文原文必须使用协议规定的文本块；
-7. 每个文本块都由本包统一的 `boundary` 独占一行结束；
-8. 文本块内容按原文读取，不使用字符串转义；
-9. OP 头只用于声明 `id`、整数和枚举等结构参数；
-10. 每个 OP 只能使用该操作定义中允许的头参数和文本块；
-11. Markdown 围栏不属于修改包载荷，必须与包头、包尾分别独占一行。
+1. 载荷首个非空行是包头，最后非空行是包尾；二者独占一行，载荷内包头前、包尾后不得有其他非空内容。
+2. 一包可有多个按书写顺序排列的OP，每个以`---OP ...`开始、以`---END_OP`结束，并声明唯一`id`。
+3. OP头只声明`id`、整数、枚举等结构参数；路径、目标路径、源码锚点和正文使用对应文本块。
+4. 每个OP只能使用其定义允许的头参数和文本块；所有文本块由本包统一的`boundary`独占一行结束。
+5. 文本块按原文读取，不使用字符串转义。
+6. 外层Markdown围栏不属于载荷，须与包头、包尾分别独占一行。整条回复可在代码块前后提供说明、命令和接续内容；包尾只结束载荷，不结束回复。
 
-包头：
-
-```text
-<<ZIPATCH_V3 boundary="ZIPATCH_BOUNDARY_...">>
-```
-
-包尾：
-
-```text
-<</ZIPATCH_V3>>
-```
+包头固定为`<<ZIPATCH_V3 boundary="ZIPATCH_BOUNDARY_...">>`，包尾固定为`<</ZIPATCH_V3>>`。
 
 合法文本块：
 
 | 文本块 | 用途 |
 | --- | --- |
-| `---PATH` | OP 的主相对路径 |
-| `---NEW_PATH` | 双路径 OP 的目标相对路径 |
-| `---START_MARKER` | `replace_between` 的起始源码锚点 |
-| `---END_MARKER` | `replace_between` 的结束源码锚点 |
+| `---PATH` | OP主相对路径 |
+| `---NEW_PATH` | 双路径OP的目标相对路径 |
+| `---START_MARKER` | `replace_between`起始源码锚点 |
+| `---END_MARKER` | `replace_between`结束源码锚点 |
 | `---CONTENT` | 完整文件、追加内容或替换后的完整区间 |
-| `---OLD` | `replace_exact` 的旧文本 |
-| `---NEW` | `replace_exact` 的新文本 |
+| `---OLD` | `replace_exact`旧文本 |
+| `---NEW` | `replace_exact`新文本 |
 
 ---
 
@@ -152,58 +141,30 @@ src/file?.py
 
 ### 4.1 OP 分类
 
-单路径 OP：
+分类由下表统一列明：
 
-- `write_file`
-- `append_text`
-- `replace_exact`
-- `replace_between`
-- `delete_file`
-- `delete_dir`
-- `create_dir`
-
-双路径 OP：
-
-- `rename_file`
-- `move_file`
-- `copy_file`
-- `rename_dir`
-- `move_dir`
-- `copy_dir`
-
-内容 OP：
-
-- `append_text`
-- `replace_exact`
-- `replace_between`
-
-目标类 OP：
-
-- `write_file`
-- `rename_file`
-- `move_file`
-- `copy_file`
-- `rename_dir`
-- `move_dir`
-- `copy_dir`
+- **单路径／双路径**：分别使用`PATH`，或`PATH`与`NEW_PATH`。
+- **内容OP**：适用第5节规定的内容OP路径互斥例外。
+- **目标类OP**：适用第6节目标类`if_exists`规则。
+- `create_dir`是单路径OP，不是内容OP或目标类OP，使用专属`if_exists`规则。
 
 ### 4.2 OP 总览
 
-| OP | 用途 |
-| --- | --- |
-| `write_file` | 写入完整文件 |
-| `append_text` | 向已有文件末尾追加文本 |
-| `replace_exact` | 精确替换旧文本 |
-| `replace_between` | 替换两个锚点之间的完整区间 |
-| `delete_file` | 删除单个文件 |
-| `delete_dir` | 删除整个文件夹 |
-| `rename_file` | 在同一目录内重命名文件 |
-| `move_file` | 移动文件，可跨目录或同时改名 |
-| `copy_file` | 复制文件 |
-| `rename_dir` | 在同一父目录内重命名文件夹 |
-| `move_dir` | 移动文件夹，可跨目录或同时改名 |
-| `copy_dir` | 复制文件夹 |
-| `create_dir` | 创建文件夹 |
+| OP | 路径数 | 内容OP | 目标类OP | 用途 |
+| --- | --- | --- | --- | --- |
+| `write_file` | 单 | 否 | 是 | 写入完整文件 |
+| `append_text` | 单 | 是 | 否 | 向已有文件末尾追加文本 |
+| `replace_exact` | 单 | 是 | 否 | 精确替换旧文本 |
+| `replace_between` | 单 | 是 | 否 | 替换两个锚点之间的完整区间 |
+| `delete_file` | 单 | 否 | 否 | 删除单个文件 |
+| `delete_dir` | 单 | 否 | 否 | 删除整个文件夹 |
+| `rename_file` | 双 | 否 | 是 | 同目录重命名文件 |
+| `move_file` | 双 | 否 | 是 | 移动文件，可跨目录或同时改名 |
+| `copy_file` | 双 | 否 | 是 | 复制文件 |
+| `rename_dir` | 双 | 否 | 是 | 同父目录重命名文件夹 |
+| `move_dir` | 双 | 否 | 是 | 移动文件夹，可跨目录或同时改名 |
+| `copy_dir` | 双 | 否 | 是 | 复制文件夹 |
+| `create_dir` | 单 | 否 | 否 | 创建文件夹 |
 
 ### 4.3 OP 唯一标识 id
 
@@ -328,36 +289,19 @@ ZIPATCH_BOUNDARY_...
 
 ## 6. if_exists
 
-目标类 OP 支持：
-
-```text
-if_exists="error|overwrite|skip"
-```
-
-默认值为 `error`。
-
-`create_dir` 支持：
-
-```text
-if_exists="error|skip"
-```
-
-默认值为 `skip`。
+目标类OP支持`if_exists="error|overwrite|skip"`，默认`error`；`create_dir`只支持`if_exists="error|skip"`，默认`skip`。
 
 | 值 | 含义 |
 | --- | --- |
 | `error` | 目标已存在时失败 |
-| `overwrite` | 目标已存在时整体替换目标 |
-| `skip` | 目标已存在且类型匹配时跳过本 OP |
+| `overwrite` | 目标已存在时整体替换，不合并内容 |
+| `skip` | 目标已存在且类型匹配时跳过本OP |
 
-约束：
+类型与覆盖约束：
 
-1. `overwrite` 表示整体替换，不执行内容合并；
-2. 文件类 OP 只能覆盖文件；
-3. 目录类 OP 只能覆盖目录；
-4. 目录覆盖必须整体替换，不保留目标目录中的额外内容；
-5. `skip` 只适用于目标已经存在且类型匹配的情况；
-6. 源路径不存在、源类型不匹配或目标类型不匹配时必须失败。
+- 文件类只能覆盖文件，目录类只能覆盖目录；目录覆盖整体替换，不保留目标额外内容。
+- `skip`只适用于已存在且类型匹配的目标，不豁免源路径检查。
+- 对具有源路径的OP，源不存在或源类型不匹配必须失败；目标类型不匹配也必须失败。
 
 ---
 
@@ -469,8 +413,8 @@ ZIPATCH_BOUNDARY_...
 
 1. 目标必须是已存在的文件；
 2. `START_MARKER` 和 `END_MARKER` 必填且不得为空；
-3. 两个 marker 在目标文件中都必须唯一；
-4. 起始 marker 必须位于结束 marker 之前；
+3. 起始 marker 在执行前目标全文中必须恰好命中一处；
+4. 结束 marker 只从起始 marker 完整结束的位置往后搜索，在该有效范围内必须恰好命中一处；起始之前及与起始重叠的同名结束文字不参与候选，不自动选择第一处、最近或最远终点；
 5. marker 按源码原文读取，可以包含引号、反斜杠、等号和多行文本；
 6. 替换区间包含起始 marker 和结束 marker；
 7. `CONTENT` 必须是替换后的完整区间；
@@ -657,7 +601,7 @@ ZIPATCH_BOUNDARY_...
 2. 优先使用稳定标题、函数定义、类定义或唯一上下文；
 3. `OLD` 必须与执行前的文件原文精确匹配；
 4. marker 可以包含引号、反斜杠、等号、空格和多行源码；
-5. 起止 marker 必须在执行前原文中唯一且顺序正确；
+5. 起始 marker 全文唯一，结束 marker 在起始 marker 完整结束后的有效范围内唯一，从而形成唯一且无歧义的修改区间；不额外要求结束 marker 全文唯一；
 6. 结束 marker 优先选择下一个同级标题或稳定结构标记；
 7. 每个替换 OP 都必须能基于执行前文件独立定位；
 8. 连续或相互影响的改动应合并为一个更大的替换 OP；
@@ -711,7 +655,7 @@ id="op018"
 | OP 头 | 只包含当前 OP 允许的结构参数 |
 | PATH | 每个 OP 有且只有一个非空 `PATH` |
 | NEW_PATH | 双路径 OP 有且只有一个非空 `NEW_PATH` |
-| marker | `replace_between` 使用非空且唯一的起止 marker |
+| marker | `replace_between` 两个 marker 非空；起点全文唯一，终点在起点完整结束后唯一 |
 | 文本块 | 不缺失、不重复、不使用当前 OP 不允许的文本块 |
 | 文本块结束 | 每个文本块都由 boundary 独占一行结束 |
 | 原文语义 | 路径、marker、OLD、NEW 和 CONTENT 均按原文表达 |
@@ -723,7 +667,7 @@ id="op018"
 | if_exists | 只使用当前 OP 支持的枚举值 |
 | overwrite | 只表示整体替换，不表示内容合并 |
 | replace_exact | 显式声明 `count`，OLD 精确命中指定次数 |
-| replace_between | marker 唯一且顺序正确，CONTENT 是完整新区间 |
+| replace_between | 起点全文唯一、后置终点唯一，形成无歧义范围；CONTENT 是包含两锚点位置的完整新区间 |
 | 删除操作 | 只在需求明确要求删除时使用 |
 | 失败定位 | 错误信息能够通过 OP `id` 快速定位 |
 | 备份 | 修改包不声明备份路径，由执行器管理备份 |

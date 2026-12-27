@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import ssl
 import stat
 import tempfile
 import threading
@@ -31,6 +32,56 @@ class InputRejected(ValueError):
 
 class AcquisitionError(RuntimeError):
     """资源访问或缓存持久化失败。"""
+
+
+class TLSConnectionError(AcquisitionError):
+    """安全的用户诊断；原始异常由 cause 保留，不直接公开。"""
+
+    def __init__(self, uri, original):
+        pending = [original]
+        visited = set()
+        certificate_failure = False
+        while pending:
+            error = pending.pop()
+            if id(error) in visited:
+                continue
+            visited.add(id(error))
+            if isinstance(error, ssl.SSLCertVerificationError):
+                certificate_failure = True
+            # requests/urllib3 有时仅保留底层验证错误的文本包装。
+            # 文本只用于识别明确标记，绝不直接展示到用户日志。
+            if isinstance(error, BaseException):
+                for argument in error.args:
+                    if isinstance(argument, BaseException):
+                        pending.append(argument)
+                    elif isinstance(argument, str) and (
+                        "CERTIFICATE_VERIFY_FAILED" in argument
+                        or "certificate verify failed" in argument.lower()
+                    ):
+                        certificate_failure = True
+                for attribute in ("__cause__", "__context__", "reason"):
+                    nested = getattr(error, attribute, None)
+                    if isinstance(nested, BaseException):
+                        pending.append(nested)
+        self.certificate_failure = certificate_failure
+        hostname = urlsplit(uri).hostname or "未知服务器"
+        resource_id = hashlib.sha256(uri.encode("utf-8")).hexdigest()[:12]
+        if certificate_failure:
+            reason = (
+                "HTTPS 证书验证失败。\n"
+                "请检查系统日期和时间、源站证书，以及代理或安全软件的 "
+                "HTTPS 检查设置。浏览器能访问不代表 Python 使用相同信任链。"
+            )
+        else:
+            reason = (
+                "TLS 安全连接建立或传输失败；当前证据不能认定为证书验证失败。\n"
+                "请检查网络、代理和源站可用性；短暂故障可以重试。"
+            )
+        super().__init__(
+            reason + f"\n失败服务器：{hostname}\n资源定位编号：{resource_id}\n"
+            "这不是缺少来源网址；补网址不能修复 TLS。"
+            "程序未关闭证书验证，未公开完整鉴权地址。"
+        )
 
 
 class CacheConflict(AcquisitionError):
@@ -436,11 +487,14 @@ class ResourceClient:
             parts, origin = self._parts(current)
             session = self._session()
             session.cookies.clear()
-            response = session.get(
-                current, headers=headers, proxies=proxies,
-                timeout=self.settings.timeout, stream=True,
-                allow_redirects=False,
-            )
+            try:
+                response = session.get(
+                    current, headers=headers, proxies=proxies,
+                    timeout=self.settings.timeout, stream=True,
+                    allow_redirects=False,
+                )
+            except requests.exceptions.SSLError as error:
+                raise TLSConnectionError(current, error) from error
             if response.status_code not in (301, 302, 303, 307, 308):
                 return response
             location = response.headers.get("Location")
@@ -466,8 +520,10 @@ class ResourceClient:
         last_error = None
         for attempt in range(self.settings.retries + 1):
             self.control.checkpoint()
+            response_uri = uri
             try:
                 with self._open(uri, conditional, byte_range) as response:
+                    response_uri = response.url
                     if response.status_code == 304:
                         sent = response.request.headers.get("If-None-Match")
                         if not conditional or sent != conditional:
@@ -480,15 +536,51 @@ class ResourceClient:
                     elif byte_range is not None and response.status_code == 200:
                         raise AcquisitionError("服务器忽略 Range，未把整文件当作片段")
                     elif response.status_code != (206 if byte_range is not None else 200):
+                        status = response.status_code
+                        hostname = urlsplit(response.url).hostname or "未知服务器"
+                        resource_id = hashlib.sha256(
+                            response.url.encode("utf-8")
+                        ).hexdigest()[:12]
+                        if status in (401, 403):
+                            guidance = (
+                                "\n服务器拒绝授权或访问，这不是缺少相对地址基础位置。"
+                                "\n请从你有权访问该视频的浏览器请求中，"
+                                "核对当前列表地址是否过期，以及站点要求的 "
+                                "Referer、Origin、Cookie 或 Authorization。"
+                                "\n在主窗口填写实际要求的请求信息后重新执行；"
+                                "不要把请求头拼进分片网址。"
+                                "\n跨源重定向不会自动转发自定义凭据；"
+                                "如涉及新的服务器，应核对其授权要求，"
+                                "不能盲目向其他域名发送 Cookie。"
+                            )
+                        elif status in (404, 410):
+                            guidance = (
+                                "\n资源不存在或已失效。请确认当前列表仍有效；"
+                                "重新获取列表地址或正文后明确重新解析。"
+                                "程序不能通过重试恢复服务器已删除的资源。"
+                            )
+                        else:
+                            guidance = "\n请核对源站响应和当前请求设置。"
                         raise AcquisitionError(
-                            f"资源请求被拒绝，HTTP {response.status_code}"
+                            f"资源请求被拒绝，HTTP {status}"
+                            f"\n失败服务器：{hostname}"
+                            f"\n资源定位编号：{resource_id}"
+                            + guidance
                         )
                     else:
                         if byte_range is not None:
                             self._validate_range(response, byte_range)
                         return consume(response)
+            except TLSConnectionError as error:
+                if error.certificate_failure:
+                    raise
+                last_error = error
             except requests.exceptions.SSLError as error:
-                raise AcquisitionError("TLS 校验失败；未记录鉴权地址") from error
+                failure = TLSConnectionError(response_uri, error)
+                if failure.certificate_failure:
+                    raise failure from error
+                failure.__cause__ = error
+                last_error = failure
             except (
                 requests.exceptions.Timeout,
                 requests.exceptions.ConnectionError,
@@ -511,7 +603,11 @@ class ResourceClient:
                     * self.settings.backoff_factor ** attempt,
                     self.settings.backoff_max,
                 ))
-        raise AcquisitionError("资源传输在重试后仍失败") from last_error
+        if isinstance(last_error, TLSConnectionError):
+            raise last_error
+        raise AcquisitionError(
+            "资源传输在重试后仍失败；请检查网络、代理或源站状态后重试。"
+        ) from last_error
 
     def _validate_range(self, response, byte_range):
         match = re.fullmatch(
