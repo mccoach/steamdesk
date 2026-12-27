@@ -34,7 +34,7 @@ class SteamDeskApp:
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
         self.root = ctk.CTk()
-        self.root.title("流存台 · SteamDesk v1.1.0-20261227")
+        self.root.title("流存台 · SteamDesk v1.1.1-20261227")
         self.root.geometry("1120x900")
         self.root.minsize(940, 680)
         self.root.configure(fg_color="#F3F5F7")
@@ -329,73 +329,54 @@ class SteamDeskApp:
 
         self._detail_var = tk.StringVar(value="就绪｜尚未启动任务")
         self._detail_bar = ctk.CTkLabel(
-            self.root,
-            textvariable=self._detail_var,
-            anchor="w",
-            height=30,
-            fg_color="#EAF0F4",
-            text_color=colors["muted"],
-            font=self._font(11),
-            padx=16,
+            self.root, textvariable=self._detail_var, anchor="w",
+            height=26, fg_color="#EAF0F4", text_color=colors["muted"],
+            font=self._font(11), padx=12,
         )
         self._detail_bar.pack(side="bottom", fill="x")
 
-        # 小窗口可滚动浏览全部模块，不靠压缩控件隐藏操作。
+        # 保留小窗口的完整访问能力；常规最大化窗口优先一页显示。
         body = ctk.CTkScrollableFrame(
-            self.root,
-            fg_color=colors["background"],
-            corner_radius=0,
+            self.root, fg_color=colors["background"], corner_radius=0,
             scrollbar_button_color="#CCD6DF",
             scrollbar_button_hover_color="#AFBFCD",
         )
-        body.pack(fill="both", expand=True, padx=12, pady=(8, 10))
+        body.pack(fill="both", expand=True, padx=10, pady=(4, 6))
         body.grid_columnconfigure(0, weight=1)
 
         header = ctk.CTkFrame(
             body, fg_color="transparent", corner_radius=0
         )
-        header.grid(row=0, column=0, sticky="ew", padx=4, pady=(4, 12))
-        header.grid_columnconfigure(0, weight=1)
+        header.grid(row=0, column=0, sticky="ew", padx=4, pady=(2, 6))
+        header.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(
-            header,
-            text="流存台",
-            anchor="w",
-            font=self._font(23, True),
-            text_color=colors["text"],
+            header, text="流存台", anchor="w",
+            font=self._font(23, True), text_color=colors["text"],
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(
-            header,
-            text="STEAMDESK  /  HLS 媒体工作台",
-            anchor="w",
-            font=self._font(11),
-            text_color=colors["muted"],
-        ).grid(row=1, column=0, sticky="w", pady=(1, 0))
+            header, text="SteamDesk  /  HLS 媒体工作台", anchor="w",
+            font=self._font(11), text_color=colors["muted"],
+        ).grid(row=0, column=1, sticky="w", padx=(12, 0))
         self._contact_button = self._button(
             header, "联系作者", self._on_contact, width=104
         )
         self._contact_button.grid(
-            row=0, column=1, rowspan=2, sticky="e", padx=(16, 0)
+            row=0, column=2, sticky="e", padx=(12, 0)
         )
 
         source_card = ctk.CTkFrame(
-            body,
-            fg_color=colors["surface"],
-            border_width=1,
-            border_color=colors["border"],
-            corner_radius=10,
+            body, fg_color=colors["surface"], border_width=1,
+            border_color=colors["border"], corner_radius=10,
         )
-        source_card.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        source_card.grid(row=1, column=0, sticky="ew", pady=(0, 6))
         source_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            source_card,
-            text="输入源",
-            font=self._font(13, True),
-            text_color=colors["text"],
-            anchor="w",
-        ).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 6))
+            source_card, text="输入源", font=self._font(13, True),
+            text_color=colors["text"], anchor="w", height=24,
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(6, 3))
 
         row = ctk.CTkFrame(source_card, fg_color="transparent")
-        row.grid(row=1, column=0, sticky="ew", padx=16)
+        row.grid(row=1, column=0, sticky="ew", padx=12)
         row.grid_columnconfigure(0, weight=1)
         self._url_var = self._variable("last_input")
         self._source_entry = self._entry(row, self._url_var)
@@ -412,44 +393,33 @@ class SteamDeskApp:
                 padx=(0, 8 if column < 3 else 0),
             )
         self._parse_status = ctk.CTkLabel(
-            source_card,
-            text="请先装载输入",
-            anchor="w",
-            font=self._font(11),
-            text_color=colors["muted"],
+            source_card, text="请先装载输入", anchor="w", height=22,
+            font=self._font(11), text_color=colors["muted"],
         )
         self._parse_status.grid(
-            row=2, column=0, sticky="ew", padx=16, pady=(5, 8)
+            row=2, column=0, sticky="ew", padx=12, pady=(2, 5)
         )
 
         media_card = ctk.CTkFrame(
-            body,
-            fg_color=colors["surface"],
-            border_width=1,
-            border_color=colors["border"],
-            corner_radius=10,
+            body, fg_color=colors["surface"], border_width=1,
+            border_color=colors["border"], corner_radius=10,
         )
-        media_card.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        media_card.grid(row=2, column=0, sticky="ew", pady=(0, 6))
         media_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            media_card,
-            text="媒体与片段",
-            anchor="w",
-            text_color=colors["text"],
-            font=self._font(13, True),
-        ).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 7))
+            media_card, text="媒体与片段", anchor="w", height=24,
+            text_color=colors["text"], font=self._font(13, True),
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(6, 3))
 
         table_frame = ctk.CTkFrame(
             media_card, fg_color=colors["surface"], corner_radius=0
         )
-        table_frame.grid(row=1, column=0, sticky="ew", padx=16)
+        table_frame.grid(row=1, column=0, sticky="ew", padx=12)
         table_frame.grid_columnconfigure(0, weight=1)
         self._tree = ttk.Treeview(
             table_frame,
             columns=("resolution", "bandwidth", "codec", "count", "duration"),
-            show="headings",
-            height=4,
-            selectmode="browse",
+            show="headings", height=4, selectmode="browse",
         )
         for column, title, width in (
             ("resolution", "分辨率", 140),
@@ -462,9 +432,7 @@ class SteamDeskApp:
             self._tree.column(
                 column, width=width, minwidth=100, anchor="center"
             )
-        self._bind_table_scaling(
-            self._tree, "SteamDeskMedia.Treeview"
-        )
+        self._bind_table_scaling(self._tree, "SteamDeskMedia.Treeview")
         self._tree.grid(row=0, column=0, sticky="ew")
         media_scrollbar = ttk.Scrollbar(
             table_frame, orient="vertical", command=self._tree.yview
@@ -473,9 +441,7 @@ class SteamDeskApp:
         self._tree.configure(yscrollcommand=media_scrollbar.set)
 
         options = ctk.CTkFrame(media_card, fg_color="transparent")
-        options.grid(
-            row=2, column=0, sticky="ew", padx=16, pady=(10, 0)
-        )
+        options.grid(row=2, column=0, sticky="ew", padx=12, pady=(5, 0))
         options.grid_columnconfigure(3, weight=1)
         self._selected_audio = tk.BooleanVar(value=True)
         self._selected_subtitle = tk.BooleanVar(value=False)
@@ -492,7 +458,7 @@ class SteamDeskApp:
         for column, checkbox in enumerate((
             self._audio_cb, self._sub_cb, self._skip_cb,
         )):
-            checkbox.grid(row=0, column=column, sticky="w", padx=(0, 18))
+            checkbox.grid(row=0, column=column, sticky="w", padx=(0, 14))
         self._group_button = self._button(
             options, "查看分组 / 快速预览", self._on_groups, width=160
         )
@@ -500,12 +466,9 @@ class SteamDeskApp:
 
         self._mark_summary_var = tk.StringVar(value="尚未标记插播")
         ctk.CTkLabel(
-            media_card,
-            textvariable=self._mark_summary_var,
-            anchor="w",
-            font=self._font(13),
-            text_color=colors["text"],
-        ).grid(row=3, column=0, sticky="ew", padx=16, pady=(3, 9))
+            media_card, textvariable=self._mark_summary_var, anchor="w",
+            height=24, font=self._font(13), text_color=colors["text"],
+        ).grid(row=3, column=0, sticky="ew", padx=12, pady=(1, 5))
         self._tree.bind(
             "<<TreeviewSelect>>", lambda _: self._update_mark_summary()
         )
@@ -514,24 +477,29 @@ class SteamDeskApp:
         )
 
         settings = ctk.CTkFrame(
-            body,
-            fg_color=colors["surface"],
-            border_width=1,
-            border_color=colors["border"],
-            corner_radius=10,
+            body, fg_color=colors["surface"], border_width=1,
+            border_color=colors["border"], corner_radius=10,
         )
-        settings.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        settings.grid(row=3, column=0, sticky="ew", pady=(0, 6))
         settings.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(
-            settings,
-            text="任务与输出设置",
-            anchor="w",
-            font=self._font(13, True),
-            text_color=colors["text"],
-        ).grid(
-            row=0, column=0, columnspan=3,
-            sticky="w", padx=16, pady=(12, 8),
+        settings_header = ctk.CTkFrame(
+            settings, fg_color="transparent"
         )
+        settings_header.grid(
+            row=0, column=0, columnspan=3,
+            sticky="ew", padx=12, pady=(6, 4),
+        )
+        settings_header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            settings_header, text="任务与输出设置", anchor="w",
+            height=24, font=self._font(13, True), text_color=colors["text"],
+        ).grid(row=0, column=0, sticky="w")
+        self._request_settings_button = self._button(
+            settings_header, "请求头设置", self._on_request_settings,
+            width=124,
+        )
+        self._request_settings_button.configure(height=30)
+        self._request_settings_button.grid(row=0, column=1, sticky="e")
 
         self._threads_var = self._variable("threads")
         self._retries_var = self._variable("retries")
@@ -550,7 +518,7 @@ class SteamDeskApp:
         numeric_row = ctk.CTkFrame(settings, fg_color="transparent")
         numeric_row.grid(
             row=1, column=0, columnspan=3,
-            sticky="ew", padx=16, pady=(0, 9),
+            sticky="ew", padx=12, pady=(0, 4),
         )
         for column, (title, variable) in enumerate((
             ("线程", self._threads_var),
@@ -561,9 +529,7 @@ class SteamDeskApp:
             group = ctk.CTkFrame(numeric_row, fg_color="transparent")
             group.grid(row=0, column=column, sticky="w", padx=(0, 18))
             ctk.CTkLabel(
-                group,
-                text=title,
-                font=self._font(12),
+                group, text=title, font=self._font(12),
                 text_color=colors["muted"],
             ).pack(side="left", padx=(0, 7))
             self._entry(group, variable, width=68).pack(side="left")
@@ -571,7 +537,7 @@ class SteamDeskApp:
         preference_row = ctk.CTkFrame(settings, fg_color="transparent")
         preference_row.grid(
             row=2, column=0, columnspan=3,
-            sticky="w", padx=16, pady=(0, 6),
+            sticky="w", padx=12, pady=(0, 3),
         )
         self._checkbox(
             preference_row, "校验续传", self._resume_var
@@ -584,78 +550,51 @@ class SteamDeskApp:
             ("输出目录", self._outdir_var),
             ("文件名", self._outname_var),
             ("FFmpeg", self._ffmpeg_var),
-            ("请求头", self._header_var),
-            ("代理", self._proxy_var),
-            ("Cookie", self._cookie_var),
         ), start=3):
             ctk.CTkLabel(
-                settings,
-                text=title,
-                width=72,
-                anchor="w",
-                font=self._font(12),
-                text_color=colors["muted"],
-            ).grid(row=index, column=0, sticky="w", padx=(16, 8), pady=3)
-            self._entry(
-                settings,
-                variable,
-                show="*" if title == "Cookie" else "",
-            ).grid(row=index, column=1, sticky="ew", pady=3)
+                settings, text=title, width=72, anchor="w",
+                font=self._font(12), text_color=colors["muted"],
+            ).grid(row=index, column=0, sticky="w", padx=(12, 8), pady=2)
+            self._entry(settings, variable).grid(
+                row=index, column=1, sticky="ew", pady=2
+            )
             if index == 3:
                 accessory = self._button(
                     settings, "浏览目录", self._on_browse_dir, width=124
                 )
             elif index == 4:
                 accessory = ctk.CTkComboBox(
-                    settings,
-                    variable=self._outfmt_var,
-                    values=(".mp4", ".mkv", ".ts"),
-                    state="readonly",
-                    width=124,
-                    height=32,
-                    corner_radius=6,
-                    border_width=1,
-                    border_color=colors["border"],
-                    fg_color=colors["field"],
+                    settings, variable=self._outfmt_var,
+                    values=(".mp4", ".mkv", ".ts"), state="readonly",
+                    width=124, height=32, corner_radius=6, border_width=1,
+                    border_color=colors["border"], fg_color=colors["field"],
                     button_color=colors["soft"],
                     button_hover_color=colors["soft_hover"],
                     text_color=colors["text"],
                     dropdown_fg_color=colors["surface"],
                     dropdown_text_color=colors["text"],
                     dropdown_hover_color=colors["soft"],
-                    font=self._font(),
-                    dropdown_font=self._font(),
+                    font=self._font(), dropdown_font=self._font(),
                 )
-            elif index == 5:
+            else:
                 accessory = self._button(
                     settings, "查找 FFmpeg", self._on_find_ffmpeg, width=124
                 )
-            else:
-                accessory = None
-            if accessory is not None:
-                accessory.grid(
-                    row=index, column=2, padx=(8, 16), pady=3
-                )
-            elif index >= 6:
-                # 无附属操作的字段仍与上方输入框保持相同右边界。
-                ctk.CTkLabel(
-                    settings, text="", width=124
-                ).grid(row=index, column=2, padx=(8, 16))
+            accessory.grid(
+                row=index, column=2, padx=(8, 12), pady=2
+            )
         ctk.CTkFrame(
-            settings, height=8, fg_color="transparent"
-        ).grid(row=9, column=0)
+            settings, height=4, fg_color="transparent"
+        ).grid(row=6, column=0)
 
         execution_card = ctk.CTkFrame(
-            body,
-            fg_color=colors["surface"],
-            border_width=1,
-            border_color=colors["border"],
-            corner_radius=10,
+            body, fg_color=colors["surface"], border_width=1,
+            border_color=colors["border"], corner_radius=10,
         )
-        execution_card.grid(row=4, column=0, sticky="ew", pady=(0, 10))
+        execution_card.grid(row=4, column=0, sticky="ew", pady=(0, 6))
         execution_card.grid_columnconfigure(0, weight=1)
         actions = ctk.CTkFrame(execution_card, fg_color="transparent")
-        actions.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 9))
+        actions.grid(row=0, column=0, sticky="ew", padx=12, pady=(6, 5))
         actions.grid_columnconfigure(3, weight=1)
         self._btn_start = self._button(
             actions, "开始执行", self._on_start_execute,
@@ -675,26 +614,17 @@ class SteamDeskApp:
         )):
             button.grid(row=0, column=column, padx=(0, 8))
         self._status_lbl = ctk.CTkLabel(
-            actions,
-            text="就绪",
-            anchor="e",
-            font=self._font(12),
+            actions, text="就绪", anchor="e", font=self._font(12),
             text_color=colors["accent"],
         )
         self._status_lbl.grid(row=0, column=3, sticky="ew", padx=(12, 0))
 
         self._progress_var = tk.DoubleVar(value=0)
         progress = ctk.CTkProgressBar(
-            execution_card,
-            variable=self._progress_var,
-            mode="determinate",
-            height=7,
-            corner_radius=4,
-            fg_color=colors["soft"],
+            execution_card, mode="determinate", height=7,
+            corner_radius=4, fg_color=colors["soft"],
             progress_color=colors["accent"],
         )
-        # CTkProgressBar 使用 0—1；原业务进度继续使用 0—100。
-        progress.configure(variable=None)
         progress.set(0)
         self._progress_widget = progress
         self._progress_var.trace_add(
@@ -703,63 +633,262 @@ class SteamDeskApp:
                 max(0.0, min(1.0, self._progress_var.get() / 100.0))
             ),
         )
-        progress.grid(row=1, column=0, sticky="ew", padx=16)
+        progress.grid(row=1, column=0, sticky="ew", padx=12)
         self._stats_lbl = ctk.CTkLabel(
             execution_card,
             text="阶段进度；100%资源获取不代表输出完成",
-            anchor="w",
-            font=self._font(11),
+            anchor="w", height=22, font=self._font(11),
             text_color=colors["muted"],
         )
         self._stats_lbl.grid(
-            row=2, column=0, sticky="ew", padx=16, pady=(5, 9)
+            row=2, column=0, sticky="ew", padx=12, pady=(2, 5)
         )
 
         log_card = ctk.CTkFrame(
-            body,
-            fg_color=colors["surface"],
-            border_width=1,
-            border_color=colors["border"],
-            corner_radius=10,
+            body, fg_color=colors["surface"], border_width=1,
+            border_color=colors["border"], corner_radius=10,
         )
-        log_card.grid(row=5, column=0, sticky="ew", pady=(0, 4))
+        log_card.grid(row=5, column=0, sticky="ew", pady=(0, 2))
         log_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            log_card,
-            text="运行日志",
-            anchor="w",
-            font=self._font(13, True),
-            text_color=colors["text"],
-        ).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 7))
+            log_card, text="运行日志", anchor="w", height=24,
+            font=self._font(13, True), text_color=colors["text"],
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(6, 3))
         log_frame = ctk.CTkFrame(
             log_card, fg_color=colors["field"], corner_radius=0
         )
         log_frame.grid(
-            row=1, column=0, sticky="ew", padx=16, pady=(0, 14)
+            row=1, column=0, sticky="ew", padx=12, pady=(0, 6)
         )
         log_frame.grid_columnconfigure(0, weight=1)
-        # 与其他 CTk 文字控件共用字体和动态 DPI 缩放。
-        # 使用现有外部滚动条，不再创建第二个内部滚动条。
         self._log = ctk.CTkTextbox(
-            log_frame,
-            width=1,
-            height=180,
-            state="disabled",
-            wrap="word",
-            corner_radius=0,
-            border_width=0,
-            fg_color=colors["field"],
-            text_color="#526273",
-            activate_scrollbars=False,
-            spacing1=2,
-            spacing3=3,
+            log_frame, width=1, height=140, state="disabled",
+            wrap="word", corner_radius=0, border_width=0,
+            fg_color=colors["field"], text_color="#526273",
+            activate_scrollbars=False, spacing1=2, spacing3=3,
             font=self._font(13),
         )
         scrollbar = ttk.Scrollbar(log_frame, command=self._log.yview)
         self._log.configure(yscrollcommand=scrollbar.set)
         self._log.grid(row=0, column=0, sticky="ew")
         scrollbar.grid(row=0, column=1, sticky="ns")
+
+        # 使用同窗口的 CTk 实际尺寸测量缩放，不写死显示倍率。
+        scale_probe = ctk.CTkFrame(
+            body, width=100, height=1, corner_radius=0,
+            fg_color=colors["background"],
+        )
+        scale_probe.place(x=-10000, y=-10000)
+        layout_pending = None
+
+        def fit_main_height():
+            nonlocal layout_pending
+            layout_pending = None
+            if not body.winfo_exists():
+                return
+            self.root.update_idletasks()
+            scale = scale_probe.winfo_reqwidth() / 100.0
+            style = ttk.Style(self._tree)
+            row_height = int(
+                style.lookup(self._tree.cget("style"), "rowheight")
+            )
+            if scale <= 0 or row_height <= 0 or self.root.winfo_height() <= 1:
+                return
+
+            # 当前请求高度扣除两块可伸缩内容，得到固定操作区高度。
+            current_rows = int(self._tree.cget("height"))
+            tree_fixed = (
+                self._tree.winfo_reqheight() - current_rows * row_height
+            )
+            fixed_height = (
+                body.winfo_reqheight()
+                - self._tree.winfo_reqheight()
+                - self._log.winfo_reqheight()
+                + tree_fixed
+            )
+            available = (
+                self.root.winfo_height()
+                - self._detail_bar.winfo_height()
+                - round(16 * scale)
+                - fixed_height
+            )
+            preferred_log = 140
+            minimum_log = 64
+            visible_rows = 4
+            while (
+                visible_rows > 1
+                and visible_rows * row_height
+                + round(preferred_log * scale) > available
+            ):
+                visible_rows -= 1
+            log_height = max(
+                minimum_log,
+                min(
+                    preferred_log,
+                    math.floor(
+                        (available - visible_rows * row_height) / scale
+                    ),
+                ),
+            )
+            if current_rows != visible_rows:
+                self._tree.configure(height=visible_rows)
+            self._log.configure(height=log_height)
+
+        def schedule_height_fit(event):
+            nonlocal layout_pending
+            if event.widget not in (self.root, scale_probe):
+                return
+            if layout_pending is None:
+                layout_pending = self.root.after_idle(fit_main_height)
+
+        self.root.bind("<Configure>", schedule_height_fit, add="+")
+        scale_probe.bind("<Configure>", schedule_height_fit, add="+")
+        self.root.after_idle(fit_main_height)
         self._refresh_controls()
+
+    def _on_request_settings(self):
+        if (
+            self._closing or self._dialog_open or self._is_busy()
+            or self._group_window is not None
+        ):
+            return
+        colors = self.COLORS
+        window = None
+        accepted = False
+        previous_focus = self.root.focus_get()
+        variables = (
+            self._header_var, self._proxy_var, self._cookie_var,
+        )
+        # 草稿仅属于本次弹窗；关闭或取消不发布到正式参数。
+        drafts = tuple(
+            tk.StringVar(master=self.root, value=variable.get())
+            for variable in variables
+        )
+        try:
+            with self._dialog_scope():
+                self._refresh_controls()
+                try:
+                    window = ctk.CTkToplevel(self.root)
+                    window.withdraw()
+                    window.title("请求头设置")
+                    window.transient(self.root)
+                    window.resizable(False, False)
+                    window.configure(fg_color=colors["surface"])
+                    window.grid_columnconfigure(0, weight=1)
+
+                    content = ctk.CTkFrame(
+                        window, fg_color="transparent", width=620
+                    )
+                    content.grid(
+                        row=0, column=0, sticky="ew",
+                        padx=16, pady=(12, 0),
+                    )
+                    content.grid_columnconfigure(0, weight=1)
+                    ctk.CTkLabel(
+                        content, text="请求头与连接设置", anchor="w",
+                        font=self._font(16, True),
+                        text_color=colors["text"],
+                    ).grid(row=0, column=0, sticky="ew")
+                    ctk.CTkLabel(
+                        content,
+                        text="不常用的请求信息集中在这里；确定后用于下次启动的任务。",
+                        anchor="w", justify="left", wraplength=580,
+                        font=self._font(12), text_color=colors["muted"],
+                    ).grid(
+                        row=1, column=0, sticky="ew", pady=(3, 8)
+                    )
+                    entries = []
+                    for index, (title, draft, hint) in enumerate((
+                        (
+                            "请求头", drafts[0],
+                            "格式：名称: 内容；多个请求头用英文分号 ; 分隔。",
+                        ),
+                        (
+                            "代理", drafts[1],
+                            "例如 http://127.0.0.1:7890；留空表示不使用代理。",
+                        ),
+                        (
+                            "Cookie", drafts[2],
+                            "填写完整 Cookie；不要同时在请求头中重复填写。",
+                        ),
+                    )):
+                        first_row = 2 + index * 3
+                        ctk.CTkLabel(
+                            content, text=title, anchor="w", height=24,
+                            font=self._font(12, True),
+                            text_color=colors["text"],
+                        ).grid(row=first_row, column=0, sticky="ew")
+                        entry = self._entry(
+                            content, draft, width=580,
+                            show="*" if title == "Cookie" else "",
+                        )
+                        entry.grid(
+                            row=first_row + 1, column=0, sticky="ew"
+                        )
+                        entries.append(entry)
+                        ctk.CTkLabel(
+                            content, text=hint, anchor="w", justify="left",
+                            wraplength=580, font=self._font(11),
+                            text_color=colors["muted"],
+                        ).grid(
+                            row=first_row + 2, column=0,
+                            sticky="ew", pady=(2, 6),
+                        )
+
+                    def finish(save):
+                        nonlocal accepted
+                        accepted = save
+                        window.destroy()
+
+                    footer = ctk.CTkFrame(
+                        window, fg_color="transparent"
+                    )
+                    footer.grid(
+                        row=1, column=0, sticky="ew",
+                        padx=16, pady=(4, 12),
+                    )
+                    self._button(
+                        footer, "确定", lambda: finish(True),
+                        primary=True, width=100,
+                    ).pack(side="right")
+                    self._button(
+                        footer, "取消", lambda: finish(False), width=100,
+                    ).pack(side="right", padx=(0, 8))
+                    window.protocol(
+                        "WM_DELETE_WINDOW", lambda: finish(False)
+                    )
+                    window.bind("<Escape>", lambda _: finish(False))
+                    window.update_idletasks()
+                    area = self._window_work_area()
+                    self._position_window(
+                        window, area,
+                        window.winfo_reqwidth(), window.winfo_reqheight(),
+                    )
+                    window.deiconify()
+                    window.lift(self.root)
+                    window.wait_visibility()
+                    window.grab_set()
+                    entries[0].focus_set()
+                    self.root.wait_window(window)
+                finally:
+                    if window is not None and window.winfo_exists():
+                        if window.grab_current() is window:
+                            window.grab_release()
+                        window.destroy()
+
+            if accepted:
+                # 沿用现有变量及保存链路；格式校验仍由正式请求入口承担。
+                for variable, draft in zip(variables, drafts):
+                    value = draft.get()
+                    if variable.get() != value:
+                        variable.set(value)
+        finally:
+            if not self._closing:
+                self._refresh_controls()
+                if previous_focus is not None and previous_focus.winfo_exists():
+                    previous_focus.focus_set()
+                else:
+                    self.root.focus_set()
 
     def _contact_resource_path(self):
         # 与当前工作目录无关；打包资源是否实际收录由后续打包负责。
@@ -1198,11 +1327,14 @@ class SteamDeskApp:
         self._group_button.configure(
             state="disabled" if busy or self._closing else "normal"
         )
-        self._contact_button.configure(
-            state="disabled"
-            if busy or self._closing or self._dialog_open
-            else "normal"
-        )
+        for button in (
+            self._contact_button, self._request_settings_button,
+        ):
+            button.configure(
+                state="disabled"
+                if busy or self._closing or self._dialog_open
+                else "normal"
+            )
         for widget in (
             self._audio_cb, self._sub_cb, self._source_entry, self._skip_cb
         ):
